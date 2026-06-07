@@ -1,0 +1,39 @@
+name: CI/CD → Render
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # ── CI：每次 push / PR 都跑，確保程式碼可正常載入 ──────────────────────────
+  lint:
+    name: Smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Import check
+        run: python -c "import api; print('api import OK')"
+
+  # ── CD：僅在 push to main 且 CI 通過後，觸發 Render 部署 ────────────────────
+  deploy:
+    name: Deploy to Render
+    needs: lint
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Trigger Render deploy
+        run: |
+          curl -s --fail -X POST "${{ secrets.RENDER_DEPLOY_HOOK }}"
+          echo "Deploy triggered"

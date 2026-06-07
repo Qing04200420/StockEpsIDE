@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: stockepside
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /healthz
+    autoDeploy: false   # deploys are triggered by GitHub Actions via Deploy Hook
+    envVars:
+      - key: FINMIND_TOKEN
+        sync: false     # set manually in Render dashboard, never committed to repo

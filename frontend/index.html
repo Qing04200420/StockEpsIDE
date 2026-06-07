@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StockEPSIDE — 台灣股票分析</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+  <style>
+    body { background: #0f1117; }
+    .card { background: #1a1f2e; border: 1px solid #2a3148; }
+    .input-base {
+      background: #252b3b; border: 1px solid #3a4460; color: #e2e8f0;
+      border-radius: 8px; padding: 8px 12px; outline: none; transition: border-color .2s;
+    }
+    .input-base:focus { border-color: #22d3ee; }
+    .input-base::placeholder { color: #4a5568; }
+    .btn-primary {
+      background: #0891b2; color: #fff; font-weight: 600;
+      padding: 8px 24px; border-radius: 8px; transition: background .2s; cursor: pointer;
+    }
+    .btn-primary:hover { background: #06b6d4; }
+    .btn-primary:disabled { background: #374151; cursor: not-allowed; }
+    .score-bar-track { background: #2d3748; border-radius: 9999px; height: 10px; overflow: hidden; }
+    .score-bar-fill { height: 100%; border-radius: 9999px; transition: width .7s ease; }
+    select.input-base option { background: #1a1f2e; }
+    .chip { font-size: 11px; padding: 2px 8px; border-radius: 4px; background: #2d3748; }
+  </style>
+</head>
+<body class="text-gray-100 min-h-screen">
+<div class="max-w-5xl mx-auto px-4 py-8">
+
+  <!-- Header -->
+  <div class="mb-8">
+    <h1 class="text-3xl font-bold text-cyan-400 tracking-tight">StockEPSIDE</h1>
+    <p class="text-gray-400 mt-1 text-sm">台灣股票綜合評分分析工具 — 技術面 × 基本面 × EPS × 估值</p>
+  </div>
+
+  <!-- Market overview -->
+  <div id="marketBar" class="card rounded-xl p-4 mb-5">
+    <div class="flex items-center justify-between mb-3">
+      <div class="flex items-center gap-2">
+        <span class="text-xs font-semibold text-cyan-400 uppercase tracking-wider">市場概覽</span>
+        <span id="mSession" class="chip text-xs"></span>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="mFetchedAt" class="text-xs text-gray-600"></span>
+        <button id="mRefreshBtn" title="重新整理" onclick="loadMarket()"
+          class="text-gray-500 hover:text-cyan-400 transition-colors text-sm">↺</button>
+      </div>
+    </div>
+    <div id="mCards" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <!-- filled by JS -->
+      <div class="text-center text-gray-600 text-xs py-3 col-span-3" id="mLoading">載入市場資料中…</div>
+    </div>
+  </div>
+
+  <!-- Search form -->
+  <div class="card rounded-xl p-5 mb-5">
+    <div class="flex flex-wrap gap-3 items-end">
+      <div class="flex-1" style="min-width:140px">
+        <label class="block text-xs text-gray-400 mb-1">股票代號</label>
+        <input id="stockInput" type="text" placeholder="例：2330、0050" maxlength="10"
+          class="input-base w-full text-lg font-semibold">
+      </div>
+      <div>
+        <label class="block text-xs text-gray-400 mb-1">歷史區間</label>
+        <select id="periodSelect" class="input-base">
+          <option value="2y">2 年</option>
+          <option value="1y">1 年</option>
+          <option value="6mo">6 個月</option>
+          <option value="3mo">3 個月</option>
+        </select>
+      </div>
+      <button id="analyzeBtn" class="btn-primary">分析</button>
+    </div>
+
+    <!-- Advanced toggle -->
+    <div class="mt-3">
+      <button id="advancedToggle" class="text-xs text-gray-500 hover:text-cyan-400 flex items-center gap-1 transition-colors">
+        <span id="advArrow">▶</span> 進階選項（手動 EPS / PE / FinMind Token）
+      </button>
+      <div id="advancedSection" class="hidden mt-3 flex flex-wrap gap-3">
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">手動 EPS（年化）</label>
+          <input id="epsInput" type="number" step="0.01" placeholder="例：40"
+            class="input-base w-32">
+        </div>
+        <div>
+          <label class="block text-xs text-gray-400 mb-1">手動 P/E</label>
+          <input id="peInput" type="number" step="0.1" placeholder="例：20"
+            class="input-base w-28">
+        </div>
+        <div style="min-width:200px; flex:1">
+          <label class="block text-xs text-gray-400 mb-1">FinMind Token（選填，提升財報準確度）</label>
+          <input id="tokenInput" type="password" placeholder="token"
+            class="input-base w-full">
+        </div>
+      </div>
+    </div>
+
+    <!-- Quick picks -->
+    <div class="mt-3 flex flex-wrap gap-2">
+      <span class="text-xs text-gray-500">快選：</span>
+      <button onclick="quickPick('2330')" class="chip text-cyan-300 hover:bg-cyan-900 cursor-pointer transition-colors">2330 台積電</button>
+      <button onclick="quickPick('2317')" class="chip text-cyan-300 hover:bg-cyan-900 cursor-pointer transition-colors">2317 鴻海</button>
+      <button onclick="quickPick('0050')" class="chip text-cyan-300 hover:bg-cyan-900 cursor-pointer transition-colors">0050 元大50</button>
+      <button onclick="quickPick('2454')" class="chip text-cyan-300 hover:bg-cyan-900 cursor-pointer transition-colors">2454 聯發科</button>
+      <button onclick="quickPick('2412')" class="chip text-cyan-300 hover:bg-cyan-900 cursor-pointer transition-colors">2412 中華電</button>
+    </div>
+  </div>
+
+  <!-- Loading -->
+  <div id="loading" class="hidden text-center py-16">
+    <div class="inline-block w-14 h-14 border-4 border-cyan-500 border-t-transparent rounded-full animate-spin mb-5"></div>
+    <p class="text-gray-400">正在取得並分析資料，請稍候…</p>
+    <p class="text-gray-600 text-xs mt-2">首次執行約需 10–20 秒</p>
+  </div>
+
+  <!-- Error -->
+  <div id="errorBox" class="hidden rounded-xl p-4 mb-5" style="background:#2d1b1b; border:1px solid #7f1d1d">
+    <p class="text-red-400 font-semibold">⚠ 分析失敗</p>
+    <p id="errorMsg" class="text-red-300 text-sm mt-1"></p>
+  </div>
+
+  <!-- Results -->
+  <div id="results" class="hidden space-y-4">
+
+    <!-- Stock header -->
+    <div class="card rounded-xl p-5 flex flex-wrap justify-between items-center gap-4">
+      <div>
+        <div class="flex items-center gap-3">
+          <span id="rSymbol" class="text-2xl font-bold text-cyan-400"></span>
+          <span id="rExchange" class="chip text-gray-300"></span>
+        </div>
+        <p id="rName" class="text-gray-300 mt-1"></p>
+      </div>
+      <div class="text-right">
+        <p id="rClose" class="text-3xl font-bold text-yellow-400"></p>
+        <p id="rTime" class="text-xs text-gray-500 mt-1"></p>
+      </div>
+    </div>
+
+    <!-- Degraded warning -->
+    <div id="rDegraded" class="hidden rounded-xl p-3 text-sm text-yellow-300"
+      style="background:#2d2500; border:1px solid #92400e">
+      ⚠ 資料來源已降級：FinMind 取用失敗（逾時或流量上限），基本面 / EPS 改用 yfinance，財報日期可能非最新季
+    </div>
+
+    <!-- Final score -->
+    <div class="card rounded-xl p-5">
+      <div class="flex items-center justify-between mb-3">
+        <span class="text-gray-300 font-medium">綜合評分 / Composite Score</span>
+        <span id="rFinalLabel" class="text-sm font-bold px-3 py-1 rounded-full" style="background:#2d3748"></span>
+      </div>
+      <div class="flex items-center gap-4 mb-4">
+        <div class="flex-1 score-bar-track">
+          <div id="rFinalBar" class="score-bar-fill" style="width:0%"></div>
+        </div>
+        <span id="rFinalScore" class="text-3xl font-bold w-24 text-right tabular-nums"></span>
+      </div>
+      <!-- Per-category weight breakdown -->
+      <div class="grid grid-cols-4 gap-3 pt-3 border-t border-gray-700" id="rWeightRow"></div>
+    </div>
+
+    <!-- Category cards 2x2 -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4" id="rCategories"></div>
+
+    <!-- Signals -->
+    <div id="rSignalsWrap" class="card rounded-xl p-5 hidden">
+      <h3 class="font-semibold text-cyan-400 mb-3">關鍵訊號</h3>
+      <div id="rSignals" class="text-sm space-y-1"></div>
+    </div>
+
+    <!-- Price target -->
+    <div class="card rounded-xl p-5">
+      <h3 class="font-semibold text-cyan-400 mb-4">預估價位</h3>
+      <div id="rPriceTarget"></div>
+    </div>
+
+    <!-- Chart -->
+    <div class="card rounded-xl p-5">
+      <h3 class="font-semibold text-cyan-400 mb-4">股價走勢圖（近一年）</h3>
+      <div style="position:relative; height:280px">
+        <canvas id="priceChart"></canvas>
+      </div>
+    </div>
+
+  </div><!-- /results -->
+</div>
+
+<script>
+const CAT_NAMES = {
+  technical:   '技術面',
+  fundamental: '基本面',
+  eps:         '每股盈餘 (EPS)',
+  valuation:   '本益比 / 估值',
+};
+
+const CAT_KEYS = ['technical', 'fundamental', 'eps', 'valuation'];
+
+// ── helpers ─────────────────────────────────────────────────────────────────
+
+function scoreColor(s) {
+  if (s >= 75) return '#4ade80';
+  if (s >= 60) return '#86efac';
+  if (s >= 45) return '#facc15';
+  if (s >= 30) return '#f87171';
+  return '#dc2626';
+}
+
+function scoreCls(s) {
+  if (s >= 75) return 'text-green-400';
+  if (s >= 60) return 'text-green-300';
+  if (s >= 45) return 'text-yellow-400';
+  if (s >= 30) return 'text-red-400';
+  return 'text-red-500';
+}
+
+function richToCss(color) {
+  const m = {
+    'bold green': 'text-green-400 font-bold',
+    'green':      'text-green-400',
+    'yellow':     'text-yellow-400',
+    'red':        'text-red-400',
+    'bold red':   'text-red-500 font-bold',
+    'dim':        'text-gray-500',
+    'white':      'text-white',
+  };
+  return m[color] || 'text-white';
+}
+
+function fmt(v) {
+  return v != null ? `NT$${Number(v).toLocaleString()}` : 'N/A';
+}
+
+function arrowHtml(curr, target) {
+  if (curr == null || target == null || target === 0) return '';
+  const diff = curr - target;
+  const pct  = Math.abs(diff / target * 100).toFixed(1);
+  const sign = diff >= 0 ? '▲' : '▼';
+  const cls  = diff >= 0 ? 'text-red-400' : 'text-green-400';
+  return `<span class="${cls} text-xs">${sign}${pct}%</span>`;
+}
+
+function computeMA(arr, win) {
+  return arr.map((_, i) => {
+    if (i < win - 1) return null;
+    const s = arr.slice(i - win + 1, i + 1);
+    return +(s.reduce((a, b) => a + b) / win).toFixed(2);
+  });
+}
+
+function quickPick(id) {
+  document.getElementById('stockInput').value = id;
+  doAnalyze();
+}
+
+// ── chart ────────────────────────────────────────────────────────────────────
+
+let chartInst = null;
+
+function renderChart(history) {
+  if (chartInst) { chartInst.destroy(); chartInst = null; }
+
+  const labels = history.map(h => h.date);
+  const closes = history.map(h => h.close);
+  const ma20   = computeMA(closes, 20);
+  const ma60   = computeMA(closes, 60);
+
+  const ctx = document.getElementById('priceChart').getContext('2d');
+  chartInst = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: '收盤價',
+          data: closes,
+          borderColor: '#38bdf8',
+          borderWidth: 1.5,
+          pointRadius: 0,
+          tension: 0.1,
+          fill: { target: 'origin', above: 'rgba(56,189,248,0.06)' },
+          order: 1,
+        },
+        {
+          label: 'MA20',
+          data: ma20,
+          borderColor: '#fb923c',
+          borderWidth: 1,
+          pointRadius: 0,
+          borderDash: [4, 3],
+          spanGaps: true,
+          order: 2,
+        },
+        {
+          label: 'MA60',
+          data: ma60,
+          borderColor: '#a78bfa',
+          borderWidth: 1,
+          pointRadius: 0,
+          borderDash: [4, 3],
+          spanGaps: true,
+          order: 3,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#9ca3af', boxWidth: 16, font: { size: 12 } } },
+        tooltip: {
+          backgroundColor: '#1e2433',
+          titleColor: '#e2e8f0',
+          bodyColor: '#94a3b8',
+          borderColor: '#3a4460',
+          borderWidth: 1,
+          callbacks: {
+            label: c => `${c.dataset.label}: NT$${c.parsed.y != null ? Number(c.parsed.y).toLocaleString() : 'N/A'}`,
+          },
+        },
+      },
+      scales: {
+        x: {
+          type: 'time',
+          time: { unit: 'month', displayFormats: { month: 'yyyy/MM' } },
+          ticks: { color: '#6b7280', maxTicksLimit: 10, font: { size: 11 } },
+          grid: { color: '#252b3b' },
+        },
+        y: {
+          ticks: {
+            color: '#6b7280',
+            font: { size: 11 },
+            callback: v => Number(v).toLocaleString(),
+          },
+          grid: { color: '#252b3b' },
+        },
+      },
+    },
+  });
+}
+
+// ── price target panel ────────────────────────────────────────────────────────
+
+function renderPriceTarget(pt, lastClose) {
+  const el = document.getElementById('rPriceTarget');
+  let html = '';
+
+  // EPS / PE header line
+  if (pt.is_etf && pt.annual_eps == null) {
+    html += `<p class="text-sm text-gray-400 mb-3">ETF 無 EPS，以 52 週價格區間估算</p>`;
+  } else if (pt.fair_pe_source && pt.fair_pe_source.startsWith('EPS')) {
+    html += `<p class="text-sm text-gray-400 mb-3">${pt.fair_pe_source}</p>`;
+  } else if (pt.annual_eps != null && pt.fair_pe != null) {
+    const srcTag = pt.eps_source ? `<span class="text-gray-500">(${pt.eps_source})</span>` : '';
+    html += `<p class="text-sm mb-1">年化 EPS <strong class="text-white">${pt.annual_eps}</strong> ${srcTag}  ×  公允 P/E <strong class="text-white">${pt.fair_pe}</strong> <span class="text-gray-500">(${pt.fair_pe_source})</span></p>`;
+    if (pt.data_as_of) {
+      html += `<p class="text-xs text-gray-500 mb-3">資料截至 ${pt.data_as_of}</p>`;
+    }
+    if (pt.blend_eps) {
+      html += `<p class="text-xs text-gray-400 mb-3">正常價採 TTM ${pt.blend_eps[0]} 與前瞻 ${pt.blend_eps[1]} 混合，反映成長性</p>`;
+    } else if (pt.used_forward && pt.ttm_eps != null) {
+      html += `<p class="text-xs text-gray-400 mb-3">TTM EPS ${pt.ttm_eps} 含近期虧損季，已改採前瞻 EPS 估值</p>`;
+    } else if (!pt.used_forward && pt.forward_eps != null && pt.forward_fair != null) {
+      html += `<p class="text-xs text-gray-400 mb-3">前瞻參考：forwardEps ${pt.forward_eps} → 前瞻正常價 NT$${Number(pt.forward_fair).toLocaleString()}</p>`;
+    }
+  }
+
+  // Three price levels
+  const overLbl = pt.overvalue_label || '高估價';
+  const fairLbl = pt.fair_value_label || '正常價';
+
+  const levels = [
+    { label: overLbl,  price: pt.overvalue,  note: '超過此價位宜考慮獲利了結', colorCls: 'text-red-400',    barColor: '#ef4444' },
+    { label: fairLbl,  price: pt.fair_value,  note: '合理估值區間基準',           colorCls: 'text-yellow-300', barColor: '#fde047' },
+    { label: '止損價', price: pt.stop_loss,   note: `${pt.stop_loss_basis || ''} — 跌破建議出場`, colorCls: 'text-cyan-400', barColor: '#22d3ee' },
+  ];
+
+  html += '<div class="space-y-2 mb-4">';
+  for (const { label, price, note, colorCls } of levels) {
+    const arr = arrowHtml(lastClose, price);
+    html += `
+      <div class="flex items-center gap-3 rounded-lg px-4 py-2.5" style="background:#252b3b">
+        <span class="font-bold w-14 shrink-0 ${colorCls}">${label}</span>
+        <span class="font-mono text-white w-28 shrink-0">${fmt(price)}</span>
+        <span class="text-xs text-gray-400 flex-1 min-w-0 truncate">${note}</span>
+        <span>${arr}</span>
+      </div>`;
+  }
+  html += '</div>';
+
+  // Current price row
+  const statusCls = richToCss(pt.price_status_color);
+  const arr2 = arrowHtml(lastClose, pt.fair_value);
+  html += `
+    <div class="flex items-center gap-3 rounded-lg px-4 py-2.5" style="background:#1e2433; border:1px solid #3a4460">
+      <span class="text-gray-400 w-14 shrink-0">目前收盤</span>
+      <span class="font-mono font-bold text-yellow-400 w-28 shrink-0">NT$${Number(lastClose).toLocaleString()}</span>
+      <span>${arr2}</span>
+      <span class="ml-auto font-bold ${statusCls}">${pt.price_status}</span>
+    </div>`;
+
+  if (pt.valuation_warning) {
+    html += `<p class="mt-3 text-xs text-yellow-400">⚠ ${pt.valuation_warning}</p>`;
+  }
+
+  el.innerHTML = html;
+}
+
+// ── main render ───────────────────────────────────────────────────────────────
+
+function renderResults(d) {
+  // Header
+  document.getElementById('rSymbol').textContent = d.symbol;
+  document.getElementById('rExchange').textContent = d.exchange;
+  document.getElementById('rName').textContent = d.name;
+  document.getElementById('rClose').textContent = `NT$${Number(d.last_close).toLocaleString()}`;
+  document.getElementById('rTime').textContent = `分析時間: ${d.analysis_time}`;
+
+  // Degraded
+  document.getElementById('rDegraded').classList.toggle('hidden', !d.finmind_degraded);
+
+  // Final score
+  const fc = scoreColor(d.final_score);
+  const bar = document.getElementById('rFinalBar');
+  bar.style.width   = d.final_score + '%';
+  bar.style.background = fc;
+
+  const sc = document.getElementById('rFinalScore');
+  sc.textContent = `${d.final_score} / 100`;
+  sc.className = `text-3xl font-bold w-24 text-right tabular-nums ${scoreCls(d.final_score)}`;
+
+  const lbl = document.getElementById('rFinalLabel');
+  lbl.textContent = d.label;
+  lbl.className = `text-sm font-bold px-3 py-1 rounded-full ${scoreCls(d.final_score)}`;
+  lbl.style.background = '#2d3748';
+
+  // Weight breakdown row
+  document.getElementById('rWeightRow').innerHTML = CAT_KEYS.map(k => {
+    const c = d.categories[k];
+    return `
+      <div class="text-center">
+        <p class="text-xs text-gray-500 mb-1">${CAT_NAMES[k]}</p>
+        <p class="font-bold text-lg ${scoreCls(c.score)}">${c.score.toFixed(1)}</p>
+        <p class="text-xs text-gray-600">×${(c.weight * 100).toFixed(0)}% = ${c.weighted.toFixed(1)}</p>
+      </div>`;
+  }).join('');
+
+  // Category cards
+  document.getElementById('rCategories').innerHTML = CAT_KEYS.map(k => {
+    const c = d.categories[k];
+    const col = scoreColor(c.score);
+    const rows = Object.entries(c.details).map(([lbl, val]) =>
+      `<tr>
+        <td class="py-0.5 text-gray-400 pr-3 whitespace-nowrap">${lbl}</td>
+        <td class="py-0.5 text-right text-gray-200 font-mono text-xs">${val}</td>
+      </tr>`
+    ).join('');
+    return `
+      <div class="rounded-xl p-4" style="background:#1a1f2e; border:1px solid #2a3148">
+        <div class="flex justify-between items-center mb-2">
+          <span class="font-semibold">${CAT_NAMES[k]}</span>
+          <span class="text-xl font-bold" style="color:${col}">${c.score.toFixed(1)}</span>
+        </div>
+        <div class="score-bar-track mb-3">
+          <div class="score-bar-fill" style="width:${c.score}%; background:${col}"></div>
+        </div>
+        <table class="w-full text-xs">${rows}</table>
+      </div>`;
+  }).join('');
+
+  // Signals
+  const allSigs = [];
+  for (const k of CAT_KEYS) {
+    const sigs = d.categories[k].signals || [];
+    if (sigs.length) {
+      allSigs.push(`<p class="text-cyan-400 font-medium mt-2 first:mt-0">${CAT_NAMES[k]}</p>`);
+      sigs.forEach(s => allSigs.push(`<p class="text-gray-300 pl-3">• ${s}</p>`));
+    }
+  }
+  const sigWrap = document.getElementById('rSignalsWrap');
+  if (allSigs.length) {
+    document.getElementById('rSignals').innerHTML = allSigs.join('');
+    sigWrap.classList.remove('hidden');
+  } else {
+    sigWrap.classList.add('hidden');
+  }
+
+  // Price target
+  renderPriceTarget(d.price_target, d.last_close);
+
+  // Chart
+  renderChart(d.price_history);
+}
+
+// ── analyze flow ──────────────────────────────────────────────────────────────
+
+async function doAnalyze() {
+  const stockId = document.getElementById('stockInput').value.trim();
+  if (!stockId) { alert('請輸入股票代號'); return; }
+
+  const period = document.getElementById('periodSelect').value;
+  const eps    = document.getElementById('epsInput').value;
+  const pe     = document.getElementById('peInput').value;
+  const token  = document.getElementById('tokenInput').value;
+
+  const params = new URLSearchParams({ period });
+  if (eps)   params.set('eps',   eps);
+  if (pe)    params.set('pe',    pe);
+  if (token) params.set('token', token);
+
+  document.getElementById('loading').classList.remove('hidden');
+  document.getElementById('errorBox').classList.add('hidden');
+  document.getElementById('results').classList.add('hidden');
+  document.getElementById('analyzeBtn').disabled = true;
+
+  try {
+    const res  = await fetch(`/api/analyze/${encodeURIComponent(stockId)}?${params}`);
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.detail || `HTTP ${res.status}`);
+    renderResults(json);
+    document.getElementById('results').classList.remove('hidden');
+    document.getElementById('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) {
+    document.getElementById('errorMsg').textContent = err.message;
+    document.getElementById('errorBox').classList.remove('hidden');
+  } finally {
+    document.getElementById('loading').classList.add('hidden');
+    document.getElementById('analyzeBtn').disabled = false;
+  }
+}
+
+// ── event listeners ───────────────────────────────────────────────────────────
+
+document.getElementById('analyzeBtn').addEventListener('click', doAnalyze);
+document.getElementById('stockInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') doAnalyze();
+});
+document.getElementById('advancedToggle').addEventListener('click', () => {
+  const sec   = document.getElementById('advancedSection');
+  const arrow = document.getElementById('advArrow');
+  const open  = sec.classList.contains('hidden');
+  sec.classList.toggle('hidden', !open);
+  arrow.textContent = open ? '▼' : '▶';
+});
+
+// ── market overview ───────────────────────────────────────────────────────────
+
+function sparklineSVG(data, w = 80, h = 28) {
+  if (!data || data.length < 2) return '';
+  const min = Math.min(...data);
+  const max = Math.max(...data);
+  const rng = max - min || 1;
+  const pts = data.map((v, i) => {
+    const x = (i / (data.length - 1)) * w;
+    const y = h - ((v - min) / rng) * (h - 2) - 1;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  const up = data[data.length - 1] >= data[0];
+  const color = up ? '#4ade80' : '#f87171';
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" class="opacity-70">
+    <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"/>
+  </svg>`;
+}
+
+function renderMarketCard(d) {
+  if (!d || !d.available) {
+    const note = d && d.note ? `<p class="text-xs text-gray-600 mt-1">${d.note}</p>` : '';
+    return `
+      <div class="rounded-lg px-4 py-3 flex flex-col justify-between" style="background:#252b3b">
+        <p class="text-xs text-gray-400 font-medium">${d ? d.label : '—'}</p>
+        <p class="text-gray-600 text-sm mt-1">無資料</p>
+        ${note}
+      </div>`;
+  }
+
+  const up       = d.change >= 0;
+  const chgColor = up ? 'text-green-400' : 'text-red-400';
+  const chgSign  = up ? '+' : '';
+  const spark    = sparklineSVG(d.sparkline);
+
+  // Price formatting: futures show integer, indices show 2 decimal
+  const fmtPrice = d.label.includes('TX')
+    ? Number(d.price).toLocaleString()
+    : Number(d.price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const noteHtml = d.note
+    ? `<p class="text-xs text-gray-600 mt-1 truncate" title="${d.note}">${d.note}</p>`
+    : '';
+
+  // session badge for futures
+  const sessionBadge = d.session
+    ? `<span class="chip text-xs ml-1 ${d.session === '夜盤' ? 'text-blue-400' : 'text-yellow-400'}">${d.session}</span>`
+    : '';
+
+  // Extra fields for futures
+  let extraHtml = '';
+  if (d.open != null && d.high != null && d.low != null) {
+    extraHtml = `
+      <div class="flex gap-3 text-xs text-gray-500 mt-1">
+        <span>開 ${Number(d.open).toLocaleString()}</span>
+        <span class="text-green-500">高 ${Number(d.high).toLocaleString()}</span>
+        <span class="text-red-500">低 ${Number(d.low).toLocaleString()}</span>
+      </div>`;
+  }
+
+  return `
+    <div class="rounded-lg px-4 py-3 flex flex-col gap-1" style="background:#252b3b">
+      <div class="flex justify-between items-start">
+        <div>
+          <div class="flex items-center gap-1">
+            <p class="text-xs text-gray-400 font-medium">${d.label}</p>
+            ${sessionBadge}
+          </div>
+          <p class="text-xl font-bold text-white mt-0.5 tabular-nums">${fmtPrice}</p>
+          <p class="${chgColor} text-sm font-semibold tabular-nums">
+            ${chgSign}${Number(d.change).toLocaleString()}
+            <span class="text-xs font-normal">(${chgSign}${d.change_pct}%)</span>
+          </p>
+          ${extraHtml}
+          ${noteHtml}
+        </div>
+        <div class="mt-1">${spark}</div>
+      </div>
+      <p class="text-xs text-gray-600">截至 ${d.as_of || '—'}</p>
+    </div>`;
+}
+
+let marketRefreshTimer = null;
+
+async function loadMarket() {
+  document.getElementById('mRefreshBtn').textContent = '…';
+  try {
+    const res  = await fetch('/api/market');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'error');
+
+    const sessionEl = document.getElementById('mSession');
+    sessionEl.textContent = data.session || '';
+    const sessionColors = {
+      '日盤交易中':  'text-green-400',
+      '夜盤交易中':  'text-blue-400',
+      '盤後':        'text-yellow-400',
+      '盤前':        'text-gray-400',
+      '假日休市':    'text-gray-500',
+    };
+    sessionEl.className = `chip text-xs ${sessionColors[data.session] || 'text-gray-400'}`;
+
+    document.getElementById('mFetchedAt').textContent = `更新 ${data.fetched_at}`;
+
+    document.getElementById('mCards').innerHTML = [
+      renderMarketCard(data.taiex),
+      renderMarketCard(data.otc),
+      renderMarketCard(data.futures),
+    ].join('');
+
+  } catch (_) {
+    document.getElementById('mCards').innerHTML =
+      '<p class="text-xs text-gray-600 py-2 col-span-3 text-center">市場資料暫時無法取得</p>';
+  } finally {
+    document.getElementById('mRefreshBtn').textContent = '↺';
+  }
+}
+
+// Initial load + auto-refresh every 60 seconds
+loadMarket();
+marketRefreshTimer = setInterval(loadMarket, 60_000);
+</script>
+</body>
+</html>
